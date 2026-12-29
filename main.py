@@ -1,4 +1,3 @@
-
 import requests
 import sqlite3
 import csv
@@ -6,12 +5,12 @@ import re
 from datetime import datetime
 from html import unescape
 from stellenwerk import fetch_stellenwerk_jobs
+
 # --------------------------------
 # 1. CONFIGURATION
 # --------------------------------
 
 API_URL = "https://www.arbeitnow.com/api/job-board-api"
-
 
 THESIS_KEYWORDS = [
     "master thesis",
@@ -280,7 +279,6 @@ GERMAN_CITIES = [
     "gilching"
 ]
 
-
 BAVARIA_CITIES = [
     "munich", "münchen", "nuremberg", "nürnberg",
     "erlangen", "ingolstadt", "augsburg", "regensburg",
@@ -324,8 +322,8 @@ FINANCIAL_KEYWORDS = [
     "aufwandsentschaedigung"
 ]
 
-def analyse_german_requirement(text):
 
+def analyse_german_requirement(text):
     text = text.lower()
 
     # Strong indications that German is expected.
@@ -386,7 +384,6 @@ def analyse_german_requirement(text):
 
 
 def analyse_relevance(job, evaluation):
-
     title = str(job.get("title") or "")
     description = clean_html(job.get("description") or "")
     text = (title + " " + description).lower()
@@ -443,33 +440,59 @@ def analyse_relevance(job, evaluation):
     # Direct thesis signals must be explicit; ordinary student jobs are not
     # automatically promoted to thesis opportunities.
     direct_thesis_patterns = [
+        # English
         r"\bmaster'?s thesis\b",
         r"\bmaster thesis\b",
-        r"\bmasterarbeit\b",
-        r"\babschlussarbeit\b",
         r"\bthesis project\b",
         r"\bthesis position\b",
         r"\bthesis opportunity\b",
         r"\bwrite.{0,35}(your|a|the)?\s*thesis\b",
-        r"\b(thesis|masterarbeit).{0,35}(topic|project|position|opportunity)\b"
+
+        # German: specific thesis titles or projects
+        r"\bmasterarbeit\s+in\b",
+        r"\bmasterarbeit\s+(zum|zur|über|mit)\b",
+        r"\babschlussarbeit\s+in\b",
+        r"\babschlussarbeit\s+(zum|zur|über|mit)\b"
     ]
 
     potential_thesis_patterns = [
+        # English expressions
         r"\b(thesis|masterarbeit|abschlussarbeit).{0,45}(possible|possibility|opportunity|support|supervision|collaboration)\b",
         r"\b(possible|possibility|opportunity|support|supervision|collaboration).{0,45}(thesis|masterarbeit|abschlussarbeit)\b",
         r"\b(can|could|may)\s+(write|complete|conduct|do).{0,35}(thesis|masterarbeit)\b",
-        r"\b(thesis|masterarbeit).{0,35}(in cooperation|in collaboration|with us)\b"
+        r"\b(thesis|masterarbeit).{0,35}(in cooperation|in collaboration|with us)\b",
+
+        # German expressions
+        r"\bmöglichkeit.{0,50}(masterarbeit|abschlussarbeit)\b",
+        r"\b(masterarbeit|abschlussarbeit).{0,50}möglich\b",
+        r"\bbetreuung.{0,50}(masterarbeit|abschlussarbeit)\b",
+        r"\b(masterarbeit|abschlussarbeit).{0,50}(betreuung|unternehmen|zusammenarbeit)\b",
+        r"\babschlussarbeit.{0,50}(angeboten|schreiben|durchführen)\b",
+        r"\b(kooperation|zusammenarbeit).{0,50}(masterarbeit|abschlussarbeit)\b"
     ]
 
-    if category == "Relevant Master's Thesis" or any(
+    negative_thesis_patterns = [
+        r"\b(?:do|does|did)\s+not\s+(?:offer|provide|support|supervise).{0,50}\b(thesis|masterarbeit|abschlussarbeit)",
+        r"\bno\s+(?:master'?s\s+)?thesis\s+(?:projects?|positions?|opportunities?)\b",
+        r"\b(?:thesis|masterarbeit|abschlussarbeit).{0,30}\b(?:not available|not offered|unavailable)\b"
+    ]
+
+    thesis_explicitly_unavailable = any(
+        re.search(pattern, text)
+        for pattern in negative_thesis_patterns
+    )
+
+    if not thesis_explicitly_unavailable and (
+            category == "Relevant Master's Thesis" or any(
         re.search(pattern, text) for pattern in direct_thesis_patterns
+        )
     ):
         thesis_classification = "DIRECT_THESIS"
         thesis_potential = "Explicit thesis opportunity"
         thesis_evidence = "Explicit thesis wording found in the advert or thesis category."
 
     elif any(
-        re.search(pattern, text) for pattern in potential_thesis_patterns
+            re.search(pattern, text) for pattern in potential_thesis_patterns
     ) or category == "Potential Research Opportunity":
         thesis_classification = "POTENTIAL_THESIS"
         thesis_potential = "Potential thesis pathway - confirm with employer"
@@ -549,7 +572,6 @@ def analyse_relevance(job, evaluation):
 
 
 def is_germany_location(location):
-
     location = (location or "").lower()
 
     if any(keyword in location for keyword in GERMANY_KEYWORDS):
@@ -561,13 +583,11 @@ def is_germany_location(location):
     return False
 
 
-
 # --------------------------------
 # 2. CLEAN JOB DESCRIPTION
 # --------------------------------
 
 def clean_html(text):
-
     text = re.sub(r"<[^>]+>", " ", text or "")
     text = unescape(text)
 
@@ -580,7 +600,6 @@ def clean_html(text):
 
 
 def evaluate_opportunity(job):
-
     title = str(job.get("title") or "")
     description = clean_html(job.get("description") or "")
     tags = " ".join(job.get("tags") or [])
@@ -590,9 +609,9 @@ def evaluate_opportunity(job):
     location_lower = location.lower()
 
     full_text = (
-        title_lower + " " +
-        description + " " +
-        tags.lower()
+            title_lower + " " +
+            description + " " +
+            tags.lower()
     )
 
     # 1. Check Germany eligibility
@@ -609,13 +628,11 @@ def evaluate_opportunity(job):
         remote_flag = False
 
     remote_match = (
-        remote_flag
-        and germany_match
+            remote_flag
+            and germany_match
     )
 
-
     if not germany_match:
-
         return {
             "relevant": False,
             "score": 0,
@@ -805,8 +822,8 @@ def evaluate_opportunity(job):
 
 import time
 
-def fetch_jobs():
 
+def fetch_jobs():
     print("Connecting to Arbeitnow...")
 
     jobs = []
@@ -884,7 +901,6 @@ def fetch_jobs():
 # --------------------------------
 
 def save_to_database(job, evaluation):
-
     connection = sqlite3.connect("thesis_finder.db")
 
     connection.execute("""
@@ -928,7 +944,6 @@ def save_to_database(job, evaluation):
 
 
 def export_results(current_results):
-
     columns = [
         "title",
         "company",
@@ -1009,10 +1024,10 @@ def export_results(current_results):
     )
 
     with open(
-        "thesis_opportunities.csv",
-        "w",
-        newline="",
-        encoding="utf-8-sig"
+            "thesis_opportunities.csv",
+            "w",
+            newline="",
+            encoding="utf-8-sig"
     ) as file:
 
         writer = csv.writer(file)
@@ -1025,7 +1040,6 @@ def export_results(current_results):
 
 # --------------------------------
 def get_opportunity_rank(category):
-
     if category == "Relevant Master's Thesis":
         return 1
 
@@ -1037,6 +1051,7 @@ def get_opportunity_rank(category):
 
     else:
         return 4
+
 
 # 7. MAIN PROGRAM
 # --------------------------------
@@ -1078,7 +1093,6 @@ def main():
         evaluation = evaluate_opportunity(job)
 
         if evaluation["relevant"]:
-
             relevant_count += 1
             current_results.append((job, evaluation))
 
