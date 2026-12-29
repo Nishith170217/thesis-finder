@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# PyCharm
+.idea/
+
+# Local database and generated reports
+*.db
+*.sqlite
+*.csv
+
+# Environment variables
+.env
