@@ -1,5 +1,4 @@
-from main import analyse_relevance
-
+from main import evaluate_opportunity, analyse_relevance
 test_cases = [
     {
         "title": "Master's thesis in Computer Vision",
@@ -33,7 +32,7 @@ test_cases = [
     },
 
     {
-        "title": "Working Student in AI",
+        "title": "Working Student in Machine Learning",
         "description": "We do not offer Master's thesis projects.",
         "expected": "RELEVANT_STUDENT_JOB"
     }
@@ -47,10 +46,7 @@ for test in test_cases:
         "location": "Germany"
     }
 
-    evaluation = {
-        "category": "Relevant Student Job / Internship",
-        "matching_interests": ["machine learning"]
-    }
+    evaluation = evaluate_opportunity(job)
 
     result = analyse_relevance(job, evaluation)
 

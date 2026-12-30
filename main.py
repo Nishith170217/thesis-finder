@@ -1,3 +1,4 @@
+from profile_match import matches, interests, CORE
 import requests
 import sqlite3
 import csv
@@ -5,6 +6,7 @@ import re
 from datetime import datetime
 from html import unescape
 from stellenwerk import fetch_stellenwerk_jobs
+from fraunhofer import fetch_fraunhofer_jobs
 
 # --------------------------------
 # 1. CONFIGURATION
@@ -22,28 +24,65 @@ THESIS_KEYWORDS = [
 ]
 
 RESEARCH_KEYWORDS = [
+    # Explicit research positions
     "research assistant",
     "research intern",
     "research internship",
     "research scientist",
+    "research associate",
+    "research fellow",
+    "research engineer",
+    "researcher",
     "student researcher",
     "research student",
+    "graduate research assistant",
+    "ai research project",
+
+    # German research positions
     "wissenschaftliche mitarbeiter",
-    "wissenschaftlicher mitarbeiter"
+    "wissenschaftlicher mitarbeiter",
+    "wissenschaftliche hilfskraft",
+    "wissenschaftlicher hilfskraft",
+    "forschungsassistent",
+    "forschungsassistentin",
+    "forschungsmitarbeiter",
+    "forschungsmitarbeiterin",
+    "forschungsingenieur",
+    "forschungsingenieurin",
+    "forschungspraktikum"
 ]
 
 STUDENT_JOB_KEYWORDS = [
+    # English student positions
     "werkstudent",
     "working student",
     "student assistant",
+    "student researcher",
+    "research intern",
+    "research internship",
+    "graduate research assistant",
+    "student employee",
+    "student worker",
+
+    # German student positions
     "studentische hilfskraft",
+    "studentischer hilfskraft",
     "studentische mitarbeiter",
     "studentische mitarbeiterin",
+    "studentische aushilfe",
+    "wissenschaftliche hilfskraft",
+    "wissenschaftlicher hilfskraft",
+    "wissenschaftliche mitarbeiter",
+    "wissenschaftlicher mitarbeiter",
+
+    # Internships
     "praktikum",
+    "praktikant",
+    "praktikantin",
     "internship",
-    "research intern",
-    "student researcher"
+    "intern",
 ]
+
 EXCLUDED_TITLE_KEYWORDS = [
     "recruitment",
     "people & talent",
@@ -129,6 +168,8 @@ HIGH_PRIORITY_INTERESTS = [
     "neural network"
 ]
 
+HIGH_PRIORITY_INTERESTS += ["trustworthy ai", "generative ai", "symbolic ai"]
+
 MEDIUM_PRIORITY_INTERESTS = [
     "robotics",
     "autonomous systems",
@@ -141,6 +182,10 @@ MEDIUM_PRIORITY_INTERESTS = [
 ]
 
 MY_SKILLS = {
+    "MATLAB": r"\bmatlab\b",
+    "HPC": r"\bhpc\b|high.performance computing",
+    "Interpretability": r"interpretability|explainable|\bxai\b",
+    "Image analysis": r"image (classification|segmentation)|object detection",
     "Python": r"\bpython\b",
     "PyTorch": r"\bpytorch\b",
     "TensorFlow": r"\btensorflow\b",
@@ -172,7 +217,7 @@ TECHNOLOGIES_TO_CHECK = {
     "Azure": r"\bazure\b",
     "Google Cloud": r"\bgcp\b|\bgoogle cloud\b",
     "ROS": r"\bros ?2?\b|\brobot operating system\b",
-    "MATLAB": r"\bmatlab\b",
+    
     "Audio coding": r"\baudio[ -]?cod"
 }
 
@@ -419,6 +464,30 @@ def analyse_relevance(job, evaluation):
 
     category = evaluation.get("category", "Not relevant")
 
+    # Check whether the advertised position is explicitly student-oriented.
+    student_position_keywords = [
+        "werkstudent",
+        "working student",
+        "student assistant",
+        "student researcher",
+        "research intern",
+        "research internship",
+        "studentische hilfskraft",
+        "studentischer hilfskraft",
+        "studentische mitarbeiter",
+        "studentische mitarbeiterin",
+        "praktikum",
+        "praktikant",
+        "praktikantin",
+        "internship",
+        "intern"
+    ]
+
+    student_position = any(
+        matches(keyword, title.lower())
+        for keyword in student_position_keywords
+    )
+
     # Assess alignment using multiple signals rather than one keyword.
     high_count = len(high_priority_matches)
     medium_count = len(medium_priority_matches)
@@ -436,67 +505,18 @@ def analyse_relevance(job, evaluation):
         strength = "Possible match - review manually"
         alignment_level = "possible"
 
-    # Stage 6: classify the actual thesis pathway.
-    # Direct thesis signals must be explicit; ordinary student jobs are not
-    # automatically promoted to thesis opportunities.
-    direct_thesis_patterns = [
-        # English
-        r"\bmaster'?s thesis\b",
-        r"\bmaster thesis\b",
-        r"\bthesis project\b",
-        r"\bthesis position\b",
-        r"\bthesis opportunity\b",
-        r"\bwrite.{0,35}(your|a|the)?\s*thesis\b",
+    # Stage 6: classify the thesis pathway using the shared detector.
+    thesis_signal = classify_thesis(title, description)
 
-        # German: specific thesis titles or projects
-        r"\bmasterarbeit\s+in\b",
-        r"\bmasterarbeit\s+(zum|zur|über|mit)\b",
-        r"\babschlussarbeit\s+in\b",
-        r"\babschlussarbeit\s+(zum|zur|über|mit)\b"
-    ]
-
-    potential_thesis_patterns = [
-        # English expressions
-        r"\b(thesis|masterarbeit|abschlussarbeit).{0,45}(possible|possibility|opportunity|support|supervision|collaboration)\b",
-        r"\b(possible|possibility|opportunity|support|supervision|collaboration).{0,45}(thesis|masterarbeit|abschlussarbeit)\b",
-        r"\b(can|could|may)\s+(write|complete|conduct|do).{0,35}(thesis|masterarbeit)\b",
-        r"\b(thesis|masterarbeit).{0,35}(in cooperation|in collaboration|with us)\b",
-
-        # German expressions
-        r"\bmöglichkeit.{0,50}(masterarbeit|abschlussarbeit)\b",
-        r"\b(masterarbeit|abschlussarbeit).{0,50}möglich\b",
-        r"\bbetreuung.{0,50}(masterarbeit|abschlussarbeit)\b",
-        r"\b(masterarbeit|abschlussarbeit).{0,50}(betreuung|unternehmen|zusammenarbeit)\b",
-        r"\babschlussarbeit.{0,50}(angeboten|schreiben|durchführen)\b",
-        r"\b(kooperation|zusammenarbeit).{0,50}(masterarbeit|abschlussarbeit)\b"
-    ]
-
-    negative_thesis_patterns = [
-        r"\b(?:do|does|did)\s+not\s+(?:offer|provide|support|supervise).{0,50}\b(thesis|masterarbeit|abschlussarbeit)",
-        r"\bno\s+(?:master'?s\s+)?thesis\s+(?:projects?|positions?|opportunities?)\b",
-        r"\b(?:thesis|masterarbeit|abschlussarbeit).{0,30}\b(?:not available|not offered|unavailable)\b"
-    ]
-
-    thesis_explicitly_unavailable = any(
-        re.search(pattern, text)
-        for pattern in negative_thesis_patterns
-    )
-
-    if not thesis_explicitly_unavailable and (
-            category == "Relevant Master's Thesis" or any(
-        re.search(pattern, text) for pattern in direct_thesis_patterns
-        )
-    ):
+    if thesis_signal == "DIRECT_THESIS":
         thesis_classification = "DIRECT_THESIS"
         thesis_potential = "Explicit thesis opportunity"
-        thesis_evidence = "Explicit thesis wording found in the advert or thesis category."
+        thesis_evidence = "Explicit thesis wording found in the advert."
 
-    elif any(
-            re.search(pattern, text) for pattern in potential_thesis_patterns
-    ) or category == "Potential Research Opportunity":
+    elif thesis_signal == "POTENTIAL_THESIS":
         thesis_classification = "POTENTIAL_THESIS"
         thesis_potential = "Potential thesis pathway - confirm with employer"
-        thesis_evidence = "The advert suggests thesis cooperation, or it is a relevant research opportunity."
+        thesis_evidence = "The advert contains wording suggesting a possible thesis pathway."
 
     elif category == "Relevant Student Job / Internship":
         thesis_classification = "RELEVANT_STUDENT_JOB"
@@ -510,17 +530,16 @@ def analyse_relevance(job, evaluation):
 
     # Set application priority separately from the original numerical score.
     if category == "Relevant Master's Thesis":
-        application_priority = "High"
+        application_priority = "High" if alignment_level != "possible" else "Medium"
 
-    elif category == "Potential Research Opportunity":
-        application_priority = (
-            "High" if alignment_level == "strong" else "Medium"
-        )
+    elif category == "Potential Thesis Opportunity":
+        application_priority = "High" if alignment_level == "strong" else "Medium"
 
     elif category == "Relevant Student Job / Internship":
-        application_priority = (
-            "High" if alignment_level == "strong" else "Medium"
-        )
+        application_priority = "High" if alignment_level == "strong" else "Medium"
+
+    elif category == "Potential Research Opportunity":
+        application_priority = "Low"
 
     else:
         application_priority = "Low"
@@ -540,18 +559,30 @@ def analyse_relevance(job, evaluation):
             "Prioritise this thesis opportunity. Check the research topic, "
             "supervision, language requirements and whether it is paid."
         )
-    elif category == "Potential Research Opportunity":
+
+    elif category == "Potential Thesis Opportunity":
         recommendation = (
-            "Consider contacting the organisation and asking whether a "
-            "Master's thesis can be arranged."
+            "Contact the organisation to confirm whether they can supervise "
+            "a Master's thesis on this topic, and ask about language, timing and payment."
         )
+
     elif category == "Relevant Student Job / Internship":
         recommendation = (
             "Consider applying if the tasks, working hours and language "
             "requirements fit your situation."
         )
+
         if thesis_potential != "Explicit thesis opportunity":
             recommendation += " You can also ask whether a thesis is possible."
+
+    elif category == "Potential Research Opportunity":
+        recommendation = (
+            "This appears to be a professional research or technical role, "
+            "not an explicitly advertised student position. Check whether "
+            "the organisation accepts Master's students or offers thesis collaborations "
+            "before considering an application."
+        )
+
     else:
         recommendation = "Low priority based on the current matching rules."
 
@@ -594,9 +625,79 @@ def clean_html(text):
     return " ".join(text.split()).lower()
 
 
+def detect_thesis_signal(text):
+
+    text = clean_html(text).lower()
+
+    direct_patterns = [
+        # English
+        r"\bmaster'?s thesis\b",
+        r"\bmaster thesis\b",
+        r"\bmaster'?s degree thesis\b",
+        r"\bthesis project\b",
+        r"\bthesis position\b",
+        r"\bthesis opportunity\b",
+        r"\bthesis for master'?s students\b",
+
+        # German: explicit thesis topic or arrangement
+        r"\bmasterarbeit\s+(in|im|zum|zur|über|mit|bei)\b",
+        r"\babschlussarbeit\s+(in|im|zum|zur|über|mit|bei)\b",
+        r"\bmasterarbeit.{0,50}(angeboten|ausschreibung)\b",
+        r"\babschlussarbeit.{0,50}(angeboten|ausschreibung)\b"
+    ]
+
+    potential_patterns = [
+        # English
+        r"\bpossibility.{0,50}(master'?s thesis|masterarbeit|abschlussarbeit)\b",
+        r"\bpossible.{0,50}(thesis|masterarbeit|abschlussarbeit)\b",
+        r"\b(thesis|masterarbeit|abschlussarbeit).{0,50}(possible|possibility|opportunity|support|supervision)\b",
+        r"\b(can|could|may).{0,40}(write|complete|conduct|do).{0,30}(thesis|master'?s thesis)\b",
+        r"\bthesis.{0,40}(supervision|collaboration|cooperation)\b",
+        r"\b(supervision|collaboration|cooperation).{0,40}thesis\b",
+
+        # German
+        r"\bmöglichkeit.{0,50}(masterarbeit|abschlussarbeit)\b",
+        r"\b(masterarbeit|abschlussarbeit).{0,50}(möglich|denkbar)\b",
+        r"\b(betreuung|unterstützung).{0,50}(masterarbeit|abschlussarbeit)\b",
+        r"\b(masterarbeit|abschlussarbeit).{0,50}(betreuung|unterstützung)\b",
+        r"\b(kooperation|zusammenarbeit).{0,50}(masterarbeit|abschlussarbeit)\b",
+        r"\b(masterarbeit|abschlussarbeit).{0,50}(kooperation|zusammenarbeit)\b",
+        r"\b(thesis|masterarbeit|abschlussarbeit).{0,50}(student|studierende|universität|hochschule)\b"
+    ]
+
+    negative_patterns = [
+        r"\b(?:do|does|did)\s+not\s+(?:offer|provide|support|supervise).{0,50}(thesis|masterarbeit|abschlussarbeit)",
+        r"\bno\s+(?:master'?s\s+)?thesis\s+(?:projects?|positions?|opportunities?)\b",
+        r"\b(thesis|masterarbeit|abschlussarbeit).{0,30}(not available|not offered|unavailable)\b"
+    ]
+
+    unavailable = any(
+        re.search(pattern, text)
+        for pattern in negative_patterns
+    )
+
+    if unavailable:
+        return "NO_THESIS"
+
+    if any(re.search(pattern, text) for pattern in potential_patterns):
+        return "POTENTIAL_THESIS"
+
+    if any(re.search(pattern, text) for pattern in direct_patterns):
+        return "DIRECT_THESIS"
+
+    return "NO_THESIS"
 # --------------------------------
 # 3. EVALUATE OPPORTUNITY
 # --------------------------------
+
+
+def classify_thesis(title, description):
+    combined = detect_thesis_signal(title + " " + description)
+    if re.search(r"\b(speculative|unsolicited|initiative|initiativbewerbung)\b", title, re.I):
+        return "POTENTIAL_THESIS" if combined != "NO_THESIS" else combined
+    if re.search(r"\b(master[’']?s? thesis|masterarbeit|abschlussarbeit)\b", title, re.I) and not re.search(r"\b(working student|werkstudent|internship|praktikum)\b", title, re.I):
+        return "DIRECT_THESIS"
+    return combined
 
 
 def evaluate_opportunity(job):
@@ -635,6 +736,7 @@ def evaluate_opportunity(job):
     if not germany_match:
         return {
             "relevant": False,
+            "research_match": False,
             "score": 0,
             "category": "Outside Germany",
             "matching_interests": [],
@@ -643,45 +745,44 @@ def evaluate_opportunity(job):
         }
 
     # 2. Identify thesis opportunities
-    thesis_match = any(
-        keyword in title_lower
-        for keyword in THESIS_KEYWORDS
-    )
+    thesis_signal = classify_thesis(title, description)
+
+    thesis_match = thesis_signal in [
+        "DIRECT_THESIS",
+        "POTENTIAL_THESIS"
+    ]
 
     # 3. Identify research opportunities
-    research_match = any(
-        keyword in title_lower
+    matched_research_keywords = [
+        keyword
         for keyword in RESEARCH_KEYWORDS
-    )
+        if matches(keyword, title_lower)
+    ]
+
+    research_match = len(matched_research_keywords) > 0
+
+
     # 3.1 Identify student and internship opportunities
     student_job_match = any(
-        keyword in title_lower
+        matches(keyword, title_lower)
         for keyword in STUDENT_JOB_KEYWORDS
     )
 
     # 4. Identify matching AI interests
     # Identify technical interests mentioned in the listing
-    matching_interests = [
-        keyword
-        for keyword in INTEREST_KEYWORDS
-        if keyword in full_text
-    ]
+    matching_interests = interests(title_lower + " " + description, INTEREST_KEYWORDS)
 
     # Check whether the job title describes an unrelated function
     excluded_job = any(
-        keyword in title_lower
+        matches(keyword, title_lower)
         for keyword in EXCLUDED_TITLE_KEYWORDS
     )
 
     # Remove irrelevant matches from excluded job functions
-    if excluded_job:
+    if excluded_job and not thesis_match:
         matching_interests = []
 
-    title_matches = [
-        keyword
-        for keyword in INTEREST_KEYWORDS
-        if keyword in title_lower
-    ]
+    title_matches = interests(title_lower, INTEREST_KEYWORDS)
 
     # 5. Determine regional priority
     location_priority = "Other Germany"
@@ -733,7 +834,9 @@ def evaluate_opportunity(job):
     # Give higher weight to directly relevant AI topics
     for keyword in matching_interests:
 
-        if keyword in HIGH_PRIORITY_INTERESTS:
+        if keyword in CORE:
+            score += 10
+        elif keyword in HIGH_PRIORITY_INTERESTS:
             score += 5
 
         elif keyword in MEDIUM_PRIORITY_INTERESTS:
@@ -745,7 +848,9 @@ def evaluate_opportunity(job):
     # Extra points when important interests appear in the title
     for keyword in title_matches:
 
-        if keyword in HIGH_PRIORITY_INTERESTS:
+        if keyword in CORE:
+            score += 6
+        elif keyword in HIGH_PRIORITY_INTERESTS:
             score += 3
 
         elif keyword in MEDIUM_PRIORITY_INTERESTS:
@@ -755,28 +860,9 @@ def evaluate_opportunity(job):
     score += financial_bonus
 
     # 8. Determine relevance
-    # Require stronger technical evidence
-    technical_matches = [
-        keyword
-        for keyword in matching_interests
-        if keyword not in [
-            "nlp",
-            "llm",
-            "large language model"
-        ]
-    ]
-
-    # A title match is strong evidence.
-    # Otherwise, require at least two technical matches.
-    strong_technical_match = (
-            len(title_matches) > 0
-            or len(technical_matches) >= 2
-    )
-
-    # Determine relevance
     # Check whether the job title is technically relevant
     technical_title_match = any(
-        keyword in title_lower
+        matches(keyword, title_lower)
         for keyword in TECHNICAL_TITLE_KEYWORDS
     )
 
@@ -784,26 +870,38 @@ def evaluate_opportunity(job):
     relevant = (
                        thesis_match and len(matching_interests) > 0
                ) or (
-                       (research_match or student_job_match)
+                       research_match
+                       and len(matching_interests) > 0
+               ) or (
+                       student_job_match
                        and technical_title_match
                        and len(matching_interests) > 0
                )
 
-    # 9. Categorise opportunities
-    if thesis_match and matching_interests:
+    # 9. Final opportunity category
+
+    if thesis_signal == "DIRECT_THESIS" and matching_interests:
         category = "Relevant Master's Thesis"
+
+    elif thesis_signal == "POTENTIAL_THESIS" and matching_interests:
+        category = "Potential Thesis Opportunity"
+
+    elif (
+            student_job_match
+            and technical_title_match
+            and matching_interests
+    ):
+        category = "Relevant Student Job / Internship"
 
     elif research_match and matching_interests:
         category = "Potential Research Opportunity"
-
-    elif student_job_match and matching_interests:
-        category = "Relevant Student Job / Internship"
 
     else:
         category = "Not relevant"
 
     return {
         "relevant": relevant,
+        "research_match": research_match,
         "score": score,
         "category": category,
         "matching_interests": matching_interests,
@@ -900,6 +998,12 @@ def fetch_jobs():
 # 5. SAVE RESULTS TO DATABASE
 # --------------------------------
 
+def safe_date(value):
+    try:
+        return datetime.fromtimestamp(int(value)).isoformat() if value else ""
+    except (ValueError, TypeError, OSError, OverflowError):
+        return str(value or "")
+
 def save_to_database(job, evaluation):
     connection = sqlite3.connect("thesis_finder.db")
 
@@ -918,8 +1022,9 @@ def save_to_database(job, evaluation):
     """)
 
     connection.execute("""
-        INSERT OR IGNORE INTO opportunities
+        INSERT INTO opportunities
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(url) DO UPDATE SET title=excluded.title, company=excluded.company, location=excluded.location, category=excluded.category, score=excluded.score, matching_interests=excluded.matching_interests, created_at=excluded.created_at
     """, (
         job.get("url", ""),
         job.get("title", ""),
@@ -928,9 +1033,7 @@ def save_to_database(job, evaluation):
         evaluation["category"],
         evaluation["score"],
         ", ".join(evaluation["matching_interests"]),
-        datetime.fromtimestamp(
-            job.get("created_at", 0)
-        ).isoformat() if job.get("created_at") else "",
+        safe_date(job.get("created_at")),
         datetime.now().isoformat()
     ))
 
@@ -1040,17 +1143,21 @@ def export_results(current_results):
 
 # --------------------------------
 def get_opportunity_rank(category):
+
     if category == "Relevant Master's Thesis":
         return 1
 
-    elif category == "Potential Research Opportunity":
+    elif category == "Potential Thesis Opportunity":
         return 2
 
     elif category == "Relevant Student Job / Internship":
         return 3
 
-    else:
+    elif category == "Potential Research Opportunity":
         return 4
+
+    else:
+        return 5
 
 
 # 7. MAIN PROGRAM
@@ -1063,14 +1170,28 @@ def main():
     # Fetch opportunities from Stellenwerk
     stellenwerk_jobs = fetch_stellenwerk_jobs()
 
-    # Combine all opportunities
-    jobs = arbeitnow_jobs + stellenwerk_jobs
+    print("\nFetching Fraunhofer jobs...")
 
-    print("\n========== SOURCE SUMMARY ==========")
-    print("Arbeitnow listings:", len(arbeitnow_jobs))
-    print("Stellenwerk listings:", len(stellenwerk_jobs))
-    print("Total listings:", len(jobs))
-    print("====================================")
+    fraunhofer_jobs = fetch_fraunhofer_jobs()
+
+
+    # Combine all opportunities
+    jobs = (
+            arbeitnow_jobs
+            + stellenwerk_jobs
+            + fraunhofer_jobs
+    )
+    print("\n" + "=" * 50)
+    print("PLATFORM COLLECTION SUMMARY")
+    print("=" * 50)
+
+    print(f"Arbeitnow:   {len(arbeitnow_jobs)}")
+    print(f"Stellenwerk: {len(stellenwerk_jobs)}")
+    print(f"Fraunhofer:  {len(fraunhofer_jobs)}")
+
+    print("-" * 50)
+    print(f"Total opportunities: {len(jobs)}")
+    print("=" * 50)
 
     print("\n========== SAMPLE JOB LISTINGS ==========")
 
