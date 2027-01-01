@@ -1,16 +1,63 @@
-# Python
+# Credentials and private configuration
+.env
+.env.*
+!.env.example
+local_config.py
+secrets/
+credentials/
+credentials.json
+token.json
+*.pem
+*.key
+
+# Databases and application history
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite*
+database_backup/
+
+# Generated opportunity reports
+*.csv
+*_diagnostic.json
+*.log
+
+# Cached vacancy details
+.details_*
+.cache/
+cache/
+
+# Python generated files
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
 .venv/
 venv/
+env/
 
-# PyCharm
+# macOS generated files
+.DS_Store
+.AppleDouble
+._*
+
+# IDE settings
+.vscode/
 .idea/
 
-# Local database and generated reports
-*.db
-*.sqlite
-*.csv
+# Backups and archives
+backup/
+backups/
+*.bak
+*.zip
 
-# Environment variables
-.env
+# Browser sessions
+browser_profile/
+browser_data/
+playwright/.auth/
+storage_state.json

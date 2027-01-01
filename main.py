@@ -183,6 +183,8 @@ MEDIUM_PRIORITY_INTERESTS = [
 
 MY_SKILLS = {
     "MATLAB": r"\bmatlab\b",
+    "Java": r"\bjava\b",
+    "SQL": r"\bsql\b",
     "HPC": r"\bhpc\b|high.performance computing",
     "Interpretability": r"interpretability|explainable|\bxai\b",
     "Image analysis": r"image (classification|segmentation)|object detection",
@@ -209,8 +211,6 @@ MY_SKILLS = {
 
 TECHNOLOGIES_TO_CHECK = {
     "Rust": r"\brust\b",
-    "Java": r"\bjava\b",
-    "SQL": r"\bsql\b",
     "Docker": r"\bdocker\b",
     "Kubernetes": r"\bkubernetes\b",
     "AWS": r"\baws\b",
@@ -329,7 +329,7 @@ BAVARIA_CITIES = [
     "erlangen", "ingolstadt", "augsburg", "regensburg",
     "würzburg", "wurzburg", "bamberg", "bayreuth",
     "passau", "landshut", "freising", "gilching",
-    "rosenheim", "memmingen", "kempten", "aschaffenburg"
+    "rosenheim", "memmingen", "kempten", "aschaffenburg", "oberpfaffenhofen", "weßling", "garching", "amberg"
 ]
 
 KOBLENZ_REGION_CITIES = [
@@ -695,7 +695,15 @@ def classify_thesis(title, description):
     combined = detect_thesis_signal(title + " " + description)
     if re.search(r"\b(speculative|unsolicited|initiative|initiativbewerbung)\b", title, re.I):
         return "POTENTIAL_THESIS" if combined != "NO_THESIS" else combined
-    if re.search(r"\b(master[’']?s? thesis|masterarbeit|abschlussarbeit)\b", title, re.I) and not re.search(r"\b(working student|werkstudent|internship|praktikum)\b", title, re.I):
+    # Explicit combined student/thesis offers are thesis opportunities, not merely student jobs.
+    if re.search(r"\b(?:werkstudent\w*|working student|internship|praktikum)\b", title, re.I):
+        if re.search(r"\b(?:mit|inklusive|einschließlich|with|including)\s+(?:(?:anschließender|anschliessender|einer|a|an|subsequent)\s+)*(?:masterarbeit|abschlussarbeit|master[’']?s? thesis)\b", title, re.I):
+            if re.search(r"\b(?:optional|möglichkeit|possibility|optional(?:ly)?|gegebenenfalls)\b", title, re.I):
+                return "POTENTIAL_THESIS"
+            if re.search(r"\b(?:no thesis|keine masterarbeit|keine abschlussarbeit|thesis not available|thesis not offered)\b", title + " " + description, re.I):
+                return "NO_THESIS"
+            return "DIRECT_THESIS"
+    if re.search(r"\b(master[’']?s? thesis|masterarbeit|masterand(?:in)?|abschlussarbeit)\b", title, re.I) and not re.search(r"\b(working student|werkstudent|internship|praktikum)\b", title, re.I):
         return "DIRECT_THESIS"
     return combined
 
@@ -768,6 +776,12 @@ def evaluate_opportunity(job):
         for keyword in STUDENT_JOB_KEYWORDS
     )
 
+    # The validated portal category supplies student evidence outside the title.
+    portal_student = (job.get("source") in ("Cyber Valley", "MCML")
+                      and job.get("eligible") is True
+                      and job.get("category") == "student_alternative")
+    student_job_match = student_job_match or portal_student
+
     # 4. Identify matching AI interests
     # Identify technical interests mentioned in the listing
     matching_interests = interests(title_lower + " " + description, INTEREST_KEYWORDS)
@@ -783,6 +797,10 @@ def evaluate_opportunity(job):
         matching_interests = []
 
     title_matches = interests(title_lower, INTEREST_KEYWORDS)
+    generic = {"computer science", "software development", "python", "c++", "java", "matlab", "sql", "artificial intelligence"}
+    meaningful = set(matching_interests) - generic
+    if thesis_match and not meaningful and not (set(title_matches) & {"artificial intelligence"}):
+        matching_interests = []
 
     # 5. Determine regional priority
     location_priority = "Other Germany"
@@ -817,6 +835,16 @@ def evaluate_opportunity(job):
         if keyword in full_text
     ]
 
+    if job.get("source", "").lower() == "fortiss" and job.get("payment_status") in ("unpaid", "conflicting"):
+        financial_support = []
+    if job.get("source", "").lower() == "fzi" and job.get("payment_status") == "unpaid_thesis":
+        financial_support = []
+    if job.get("source", "").lower() == "offis" and job.get("payment_status") in ("unpaid", "unpaid_thesis", "unknown", "payment_mentioned_unverified"):
+        financial_support = []
+    if job.get("source", "").lower() == "helmholtz munich" and job.get("payment_status") != "paid_stated":
+        financial_support = []
+    if job.get("source") in ("Cyber Valley", "MCML"):
+        financial_support = ["explicit compensation"] if job.get("payment_status")=="paid_explicit" else []
     financial_bonus = 3 if financial_support else 0
 
     # 7. Calculate score
@@ -865,6 +893,17 @@ def evaluate_opportunity(job):
         matches(keyword, title_lower)
         for keyword in TECHNICAL_TITLE_KEYWORDS
     )
+
+    # Recognize existing canonical AI aliases in technical student titles.
+    technical_title_match = technical_title_match or bool(set(title_matches) & {"computer vision", "artificial intelligence", "machine learning", "software development", "explainable ai", "trustworthy ai"})
+
+    # Portal roles may omit student wording in their titles; require a technical
+    # title or a technical topic corroborated by the full description.
+    if portal_student and job.get("technical_relevance") == "topic_match":
+        technical_title_match = technical_title_match or bool(set(matching_interests) - generic)
+
+    if portal_student and job.get("technical_relevance") != "topic_match" and not technical_title_match:
+        research_match = False
 
     # Determine relevance
     relevant = (

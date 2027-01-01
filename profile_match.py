@@ -3,8 +3,8 @@ from functools import lru_cache
 
 # Research preferences, not claims of proficiency.
 GROUPS = {
- 'explainable ai': ('xai','explainable artificial intelligence','interpretable machine learning','interpretable deep learning','model interpretability','mechanistic interpretability','model attribution','b-cos','feature attribution','erklärbare ki'),
- 'trustworthy ai': ('responsible ai','ai safety','model robustness','adversarial robustness','trustworthy artificial intelligence','ai alignment'),
+ 'explainable ai': ('xai','explainable artificial intelligence','interpretable machine learning','interpretable deep learning','model interpretability','mechanistic interpretability','model attribution','b-cos','feature attribution','erklärbare ki','explainability','interpretability','interpretable models','saliency maps','concept-based explanations'),
+ 'trustworthy ai': ('responsible ai','ai safety','model robustness','adversarial robustness','trustworthy artificial intelligence','ai alignment','domain shift','corruption robustness','backdoor detection'),
  'computer vision': ('image classification','image segmentation','object detection','bildverarbeitung','computer vision'),
  'large language model': ('llm','llms','large language models','sprachmodelle'),
  'natural language processing': ('nlp',),
